@@ -6,6 +6,8 @@ import useCheckPhotoURL from "@/hooks/useCheckPhotoURL";
 import {useRouter} from "next/router";
 import {createUserWithEmailAndPassword, signInWithEmailAndPassword} from "firebase/auth"
 import {auth} from "@/configs/firebase";
+import {setRememberMeCookie} from "@/lib/rememberMe";
+import {createServerSession} from "@/lib/serverSession";
 
 const UserContext = React.createContext();
 export const useUserContext = () => {
@@ -41,23 +43,13 @@ const UserProvider = ({ children }) => {
     window.location.href = '/'
   }, [dispatch, user]);
 
-  const signIn = async ({ email, password }) => {
+  const signIn = async ({ email, password, remember = false }) => {
     try {
-      // 1. Get CSRF token from server
-      const csrfResponse = await fetch('/api/csrf-token')
-      const csrfToken = await csrfResponse.json();
-      // 2. Authenticate with Firebase
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      const idToken = await userCredential.user.getIdToken();
-      // 3. Create session with CSRF protection
-      const response = await fetch('/api/session-login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ idToken, csrfToken }),
-        credentials: 'include',
-      });
+      // Set before Firebase sign-in: the auth observer reads it as soon as the user appears
+      setRememberMeCookie(remember);
+      const { user: signedInUser } = await signInWithEmailAndPassword(auth, email, password);
+      // Not left to the observer: it stays silent when the same account signs in again
+      await createServerSession(signedInUser);
     } catch (e) {
       console.log(e)
     }
@@ -65,6 +57,8 @@ const UserProvider = ({ children }) => {
   };
 
   const register = ({ email, password }) => {
+    // The register form has no "remember" box: keep new accounts signed in, as before
+    setRememberMeCookie(true);
     return createUserWithEmailAndPassword(auth, email, password);
   };
 

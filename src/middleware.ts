@@ -4,6 +4,19 @@ import { cookies } from "next/headers";
 const authPage = ["/register", '/login']
 const protectedPage = ['/account', '/checkout']
 
+// Same attributes as /api/session-login, or the browser keeps the original cookie
+const clearSessionCookie = (response: NextResponse) => {
+  const isProduction = process.env.NODE_ENV === 'production';
+  response.cookies.set('session', '', {
+    maxAge: 0,
+    path: '/',
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? 'strict' : 'lax',
+    domain: isProduction ? '.shopee-nextjs-ecru.vercel.app' : 'localhost',
+  });
+};
+
 // This function can be marked `async` if using `await` inside
 export async function middleware(request: NextRequest) {
   const isAuthenticated = (await cookies()).get('session');
@@ -23,18 +36,22 @@ export async function middleware(request: NextRequest) {
     }
 
     if (isProtectedPage) {
-      fetch(`${process.env.NEXT_PUBLIC_API_URL}/profile`, { headers: { cookie: `session=${isAuthenticated.value}` } })
-        .then(response => {
-          if (!response.ok) {
-            // If the request fails, redirect to login
-            return NextResponse.redirect(new URL("/login", request.nextUrl));
-          }
-        })
-        .catch((reason) => {
-          // If the request fails, redirect to login
-          console.error("Error fetching profile:", reason);
-          return NextResponse.redirect(new URL("/login", request.nextUrl));
-        })
+      // Must be awaited: a redirect returned from .then() never reaches the browser
+      const profile = await fetch(new URL("/api/profile", request.nextUrl), {
+        headers: { cookie: `session=${isAuthenticated.value}` },
+      }).catch((reason) => {
+        console.error("Error fetching profile:", reason);
+        return null;
+      });
+
+      if (!profile?.ok) {
+        const response = NextResponse.redirect(new URL("/login", request.nextUrl));
+        // Drop a rejected session, otherwise /login would bounce the user back to "/"
+        if (profile?.status === 401) {
+          clearSessionCookie(response);
+        }
+        return response;
+      }
     }
     // Allow access to main or other pages (if required)
     return NextResponse.next();

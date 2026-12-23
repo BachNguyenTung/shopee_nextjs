@@ -1,38 +1,17 @@
 import { useEffect, useState } from "react";
 import { auth } from "@/configs/firebase";
-import { signOut, User } from "@firebase/auth";
+import { signOut } from "@firebase/auth";
 import { throttle } from "lodash";
+import { getRememberMeCookie } from "@/lib/rememberMe";
+import { createServerSession } from "@/lib/serverSession";
 
 const useGetUserByObserver = () => {
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const refresh = async (user: User) => {
-      try {
-        const idToken = await user.getIdToken(true);
-        // 1. Get CSRF token from server
-        const csrfResponse = await fetch('/api/csrf-token')
-        const csrfToken = await csrfResponse.json();
-        const response = await fetch('/api/session-login', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ idToken, csrfToken }),
-          credentials: 'include',
-        });
-        if (!response.ok) {
-          console.warn("Session refresh failed. Redirecting to login.");
-        }
-      } catch (error) {
-        await signOut(auth);
-        console.warn("Error refreshing session (USEEFFECT):", error);
-      }
-    };
-
     // Throttle refresh to once every 10 seconds
-    const throttledRefresh = throttle(refresh, 10000, { trailing: false });
+    const throttledRefresh = throttle(createServerSession, 10000, { trailing: false });
 
     let isMounted = true;
     const unsubscribeUserObserver = auth.onAuthStateChanged(
@@ -41,6 +20,11 @@ const useGetUserByObserver = () => {
           return;
         }
         if (authUser) {
+          // Firebase keeps the user across browser restarts; the marker cookie decides if they stay
+          if (getRememberMeCookie() === null) {
+            await signOut(auth); // fires this observer again with null, which clears the session
+            return;
+          }
           //user will log in or logged in
           // authUser.updateProfile({ photoURL: null }).then(() => {
           // });
@@ -50,6 +34,7 @@ const useGetUserByObserver = () => {
         } else {
           //user logged out
           console.log("No user logged in. Skipping session refresh.");
+          throttledRefresh.cancel(); // a new login within 10 seconds must still get its session
           await fetch('/api/session-logout', {
             method: 'POST',
             credentials: 'include',
@@ -69,6 +54,24 @@ const useGetUserByObserver = () => {
       throttledRefresh?.cancel();
     };
   }, []);
+
+  // Firebase does not know when the session runs out, so an open page would keep showing the user
+  useEffect(() => {
+    if (!user) return;
+    const reloadIfExpired = () => {
+      if (getRememberMeCookie() !== null) return;
+      clearInterval(timer);
+      // After the reload the observer above signs out, and middleware moves /account to /login
+      window.location.reload();
+    };
+    const timer = setInterval(reloadIfExpired, 1000);
+    // Browsers slow timers down in hidden tabs: check at once when the user comes back
+    document.addEventListener("visibilitychange", reloadIfExpired);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", reloadIfExpired);
+    };
+  }, [user]);
 
   return { user, userLoading: loading };
 };

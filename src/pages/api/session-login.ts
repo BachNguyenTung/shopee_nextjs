@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import Cors from 'cors';
 import { adminAuth } from '@/configs/firebase-admin';
+import { isRemembered, REMEMBER_ME_COOKIE, SESSION_MAX_AGE_SECONDS } from '@/lib/rememberMe';
 
 const cors = Cors({
   origin: [
@@ -39,11 +40,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     // if (new Date().getTime() / 1000 - decodedIdToken.auth_time >= 5 * 60) {
     //   return res.status(401).json('Recent sign in required!');
     // }
-    const expiresIn = 60 * 60 * 24 * 14 * 1000; // 14 days
+    const expiresIn = SESSION_MAX_AGE_SECONDS * 1000;
     const sessionCookie = await adminAuth.createSessionCookie(idToken, { expiresIn });
-    res.setHeader('Set-Cookie', `session=${sessionCookie}; Max-Age=${expiresIn / 1000}; Path=/; HttpOnly; Secure=${isProduction}; SameSite=${isProduction ? 'Strict' : 'Lax'}; Domain=${isProduction ? '.shopee-nextjs-ecru.vercel.app' : 'localhost'}`);
+    // Without "Ghi nhớ đăng nhập" the cookie gets no Max-Age, so the browser drops it on close
+    const remember = isRemembered(req.cookies[REMEMBER_ME_COOKIE]);
+    const maxAge = remember ? ` Max-Age=${SESSION_MAX_AGE_SECONDS};` : '';
+    res.setHeader('Set-Cookie', `session=${sessionCookie};${maxAge} Path=/; HttpOnly; Secure=${isProduction}; SameSite=${isProduction ? 'Strict' : 'Lax'}; Domain=${isProduction ? '.shopee-nextjs-ecru.vercel.app' : 'localhost'}`);
     res.status(200).json({ status: 'success' });
   } catch (error) {
+    console.error('session-login failed:', error);
     res.status(401).json('Authentication failed');
   }
 }

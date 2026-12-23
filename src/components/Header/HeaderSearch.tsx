@@ -53,7 +53,7 @@ const HeaderSearch: React.FC<Props> = ({ isCartPage, isCheckoutPage, xsBreakpoin
   }
 
   const replaceUrlWithSearchText = (text: string) => {
-    const params = new URLSearchParams(searchParams);
+    const params = new URLSearchParams(searchParams as any);
     if (text) {
       params.set('query', text.trim());
       setIsNavigating(true);
@@ -159,7 +159,7 @@ const HeaderSearch: React.FC<Props> = ({ isCartPage, isCheckoutPage, xsBreakpoin
                 onChange={handleInputChange}
                 className="header__search-input"
                 placeholder="Tìm sản phẩm, thương hiệu, và tên shop"
-                defaultValue={searchParams.get('query')?.toString()}
+                defaultValue={searchParams?.get('query')?.toString()}
                 ref={inputRef}
               />
               <div
