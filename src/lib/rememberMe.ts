@@ -3,7 +3,7 @@
 // Value: "<1|0>.<expiry in ms>". The page cannot read the HttpOnly session cookie, so this is
 // how it knows when the session has run out, also for a login without "remember".
 export const REMEMBER_ME_COOKIE = 'remember_me';
-export const SESSION_MAX_AGE_SECONDS = 300; // 14 days
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 14; // 14 days
 
 // Client only.
 export const setRememberMeCookie = (remember: boolean) => {
